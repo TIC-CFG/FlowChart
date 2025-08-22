@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>SOC Command Center — HTML</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root { color-scheme: dark; }
+    body { background:#0a0a0b; color:#e5e7eb; }
+    .card { background: rgba(24,24,27,.6); border:1px solid #27272a; border-radius:16px; }
+    .kpi { background: rgba(24,24,27,.6); border:1px solid #27272a; border-radius:16px; padding:14px; }
+    .kpi-title { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:#a1a1aa; }
+    .kpi-value { font-size:22px; font-weight:700; }
+    .sev-pill { font-size:11px; padding:2px 8px; border-radius:999px; border:1px solid #3f3f46; }
+    .sev-Low { background:#1c1c1f; color:#e5e7eb; }
+    .sev-Medium { background:#082f49; color:#7dd3fc; border-color:#0ea5e9; }
+    .sev-High { background:#451a03; color:#fdba74; border-color:#d97706; }
+    .sev-Critical { background:#4c0519; color:#fda4af; border-color:#e11d48; }
+    .custom-scroll::-webkit-scrollbar { width:10px; height:10px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background:#3f3f46; border-radius:999px; }
+    .custom-scroll::-webkit-scrollbar-track { background:#18181b; }
+    .badge-outline { border:1px solid #10b98180; color:#34d399; border-radius:999px; padding:2px 8px; font-size:12px; }
+    .btn-ghost { background:#0f0f12; border:1px solid #27272a; }
+    .btn-ghost:hover { background:#18181b; }
+    .gauge {
+      width:160px; height:160px; position:relative;
+      -webkit-mask: radial-gradient(circle at 50% 50%, transparent 58%, black 59%);
+              mask: radial-gradient(circle at 50% 50%, transparent 58%, black 59%);
+      border-radius:50%;
+    }
+  </style>
+</head>
+<body class="min-h-screen w-full p-4 md:p-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between mb-4">
+    <div class="flex items-center gap-3">
+      <i data-lucide="siren" class="w-8 h-8 text-rose-400"></i>
+      <h1 class="text-2xl md:text-3xl font-bold tracking-tight">SOC Command Center</h1>
+      <span class="badge-outline">Live</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <div class="hidden md:flex items-center gap-2 pr-2">
+        <i data-lucide="search" class="w-4 h-4 text-zinc-400"></i>
+        <input id="filterInput" placeholder="Filter incidents, users, hosts, techniques…" class="h-9 w-[280px] bg-zinc-900 border border-zinc-800 rounded-md px-3 text-sm outline-none"/>
+      </div>
+      <button id="pauseBtn" class="btn-ghost rounded-md px-3 py-2 text-sm flex items-center gap-2">
+        <i data-lucide="pause" class="w-4 h-4"></i><span>Pause</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- KPIs -->
+  <div class="grid grid-cols-2 md:grid-cols-5 gap-3 md:gap-4 mb-4">
+    <div class="kpi"><div class="kpi-title">MTTD</div><div id="kpi-mttd" class="kpi-value">--</div></div>
+    <div class="kpi"><div class="kpi-title">MTTR</div><div id="kpi-mttr" class="kpi-value">--</div></div>
+    <div class="kpi"><div class="kpi-title">Alerts Today</div><div id="kpi-alerts" class="kpi-value">--</div></div>
+    <div class="kpi"><div class="kpi-title">Automation</div><div id="kpi-auto" class="kpi-value">--</div></div>
+    <div class="kpi"><div class="kpi-title">Risk Index</div><div id="kpi-risk" class="kpi-value">--</div></div>
+  </div>
+
+  <!-- Main Grid -->
+  <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+
+    <!-- Column 1 -->
+    <div class="space-y-4">
+      <!-- Alert Throughput -->
+      <div class="card p-3">
+        <div class="flex items-center justify-between mb-2">
+          <div class="font-semibold">Alert Throughput</div>
+          <span class="rounded-full bg-sky-600/80 text-white px-2 py-0.5 text-xs">Realtime</span>
+        </div>
+        <div class="h-56"><canvas id="throughputChart" height="220"></canvas></div>
+      </div>
+
+      <!-- Playbooks -->
+      <div class="card p-3">
+        <div class="font-semibold mb-2">TP Automation – Playbooks</div>
+        <div class="grid grid-cols-2 gap-3" id="playbooksContainer"></div>
+      </div>
+
+      <!-- ATT&CK Heatmap -->
+      <div class="card p-3">
+        <div class="font-semibold mb-2">Att&ck Heatmap</div>
+        <div id="heatContainer" class="grid grid-cols-5 gap-2"></div>
+      </div>
+    </div>
+
+    <!-- Column 2 -->
+    <div class="space-y-4">
+      <!-- Incidents -->
+      <div class="card p-3">
+        <div class="flex items-center justify-between">
+          <div class="font-semibold">Incidents</div>
+          <div id="sevCounts" class="flex gap-2 text-xs"></div>
+        </div>
+        <div id="incidentsList" class="space-y-2 max-h-[28rem] overflow-auto pr-1 custom-scroll mt-2"></div>
+      </div>
+
+      <!-- Workflow Timeline -->
+      <div class="card p-3">
+        <div class="font-semibold mb-2">Workflow Timeline</div>
+        <div class="flex items-center justify-between text-xs text-zinc-300">
+          <!-- steps -->
+          <div class="flex-1 flex items-center">
+            <div class="flex flex-col items-center w-20">
+              <div class="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center mb-1 border border-zinc-700">⚠️</div>
+              <div class="text-[11px] uppercase tracking-wide text-zinc-400">Alert</div>
+            </div>
+            <div class="h-[2px] flex-1 bg-gradient-to-r from-zinc-800 to-zinc-700"></div>
+          </div>
+          <div class="flex-1 flex items-center">
+            <div class="flex flex-col items-center w-20">
+              <div class="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center mb-1 border border-zinc-700">🔎</div>
+              <div class="text-[11px] uppercase tracking-wide text-zinc-400">Enrich</div>
+            </div>
+            <div class="h-[2px] flex-1 bg-gradient-to-r from-zinc-800 to-zinc-700"></div>
+          </div>
+          <div class="flex-1 flex items-center">
+            <div class="flex flex-col items-center w-20">
+              <div class="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center mb-1 border border-zinc-700">🧪</div>
+              <div class="text-[11px] uppercase tracking-wide text-zinc-400">Triage</div>
+            </div>
+            <div class="h-[2px] flex-1 bg-gradient-to-r from-zinc-800 to-zinc-700"></div>
+          </div>
+          <div class="flex-1 flex items-center">
+            <div class="flex flex-col items-center w-20">
+              <div class="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center mb-1 border border-zinc-700">⚡</div>
+              <div class="text-[11px] uppercase tracking-wide text-zinc-400">Contain</div>
+            </div>
+            <div class="h-[2px] flex-1 bg-gradient-to-r from-zinc-800 to-zinc-700"></div>
+          </div>
+          <div class="flex-1 flex items-center">
+            <div class="flex flex-col items-center w-20">
+              <div class="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center mb-1 border border-zinc-700">🛡️</div>
+              <div class="text-[11px] uppercase tracking-wide text-zinc-400">Recover</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Column 3 -->
+    <div class="space-y-4">
+      <!-- Source Mix -->
+      <div class="card p-3">
+        <div class="font-semibold mb-2">Source Mix</div>
+        <div class="h-56"><canvas id="mixChart" height="220"></canvas></div>
+      </div>
+
+      <!-- Playbook Run Log -->
+      <div class="card p-3">
+        <div class="font-semibold mb-2">Playbook Run Log</div>
+        <div id="runLog" class="space-y-2 max-h-[16rem] overflow-auto pr-1 custom-scroll"></div>
+      </div>
+
+      <!-- SLA Gauge -->
+      <div class="card p-3">
+        <div class="font-semibold mb-2">SLA Gauge</div>
+        <div class="flex items-center justify-center py-4">
+          <div class="relative w-40 h-40">
+            <div id="gauge" class="gauge"></div>
+            <div class="absolute inset-0 flex items-center justify-center flex-col">
+              <div id="gaugeValue" class="text-3xl font-semibold">--%</div>
+              <div class="text-xs text-zinc-400 uppercase tracking-wider">SLAs Met</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /grid -->
+
+  <script>
+    // ---- Utilities ----
+    const fmt = n => new Intl.NumberFormat("en-IN").format(n);
+    const nowIso = () => new Date().toISOString();
+    const rr = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+    const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+    const bump = (val, lo=0, hi=100, delta=[-5,9]) => Math.min(Math.max(val + rr(delta[0], delta[1]), lo), hi);
+
+    const SOURCES = ["EDR", "Email GW", "WAF", "SIEM", "NDR", "CASB", "IAM", "Threat Intel"];
+    const SEVERITIES = ["Low", "Medium", "High", "Critical"];
+    const ATTACK_TECHNIQUES = [
+      { id: "T1059", name: "Command & Scripting" },
+      { id: "T1027", name: "Obfuscated/Compressed" },
+      { id: "T1078", name: "Valid Accounts" },
+      { id: "T1047", name: "WMI" },
+      { id: "T1055", name: "Process Injection" },
+      { id: "T1041", name: "Exfil over C2" },
+      { id: "T1204", name: "User Execution" },
+      { id: "T1566", name: "Phishing" },
+      { id: "T1190", name: "Exploit Public-Facing" },
+      { id: "T1210", name: "Exploitation of Remote Services" },
+    ];
+    const PLAYBOOKS = [
+      { id: "PB-EDR-Contain", label: "EDR: Isolate Host", color: "#22c55e" },
+      { id: "PB-EMAIL-Quarantine", label: "Email: Quarantine Sender", color: "#0284c7" },
+      { id: "PB-FW-BlockIOC", label: "FW: Block IOC", color: "#a21caf" },
+      { id: "PB-IAM-ResetCreds", label: "IAM: Force Reset", color: "#d97706" },
+    ];
+
+    const state = {
+      paused: false,
+      kpi: { mttd: 11, mttr: 47, alerts: 1324, automationRate: 78, riskScore: 62 },
+      throughput: Array.from({length:24}, (_,i)=>({ hour: `${i}:00`, alerts: rr(20,120), closed: rr(10,100) })),
+      sourceMix: SOURCES.map(name => ({ name, value: rr(2,18) })),
+      heat: ATTACK_TECHNIQUES.map(t => ({...t, hits: rr(0,30)})),
+      incidents: Array.from({length:10},(_,i)=> genIncident(6000+i)),
+      playbookRuns: [],
+      filter: ""
+    };
+
+    function genIncident(idSeed = rr(1000,9999)) {
+      const sev = pick(SEVERITIES);
+      const src = pick(SOURCES);
+      const t = pick(ATTACK_TECHNIQUES);
+      const pb = pick(PLAYBOOKS);
+      return {
+        id: `INC-${idSeed}`,
+        time: new Date().toLocaleTimeString(),
+        title: `${sev} alert from ${src}`,
+        source: src,
+        severity: sev,
+        technique: t.id,
+        techniqueName: t.name,
+        asset: `HOST-${rr(101, 999)}`,
+        user: `user${rr(1, 99)}@example.com`,
+        status: "Triage",
+        playbook: pb.id,
+        playbookLabel: pb.label,
+        sla: rr(15,60),
+      };
+    }
+
+    // ---- KPI DOM refs ----
+    const elMttd = document.getElementById('kpi-mttd');
+    const elMttr = document.getElementById('kpi-mttr');
+    const elAlerts = document.getElementById('kpi-alerts');
+    const elAuto = document.getElementById('kpi-auto');
+    const elRisk = document.getElementById('kpi-risk');
+    const elIncidentsList = document.getElementById('incidentsList');
+    const elSevCounts = document.getElementById('sevCounts');
+    const elHeat = document.getElementById('heatContainer');
+    const elPlaybooks = document.getElementById('playbooksContainer');
+    const elGauge = document.getElementById('gauge');
+    const elGaugeVal = document.getElementById('gaugeValue');
+    const filterInput = document.getElementById('filterInput');
+    const pauseBtn = document.getElementById('pauseBtn');
+
+    // ---- Renderers ----
+    function renderKPIs() {
+      elMttd.textContent = `${state.kpi.mttd}m`;
+      elMttr.textContent = `${state.kpi.mttr}m`;
+      elAlerts.textContent = fmt(state.kpi.alerts);
+      elAuto.textContent = `${state.kpi.automationRate}%`;
+      elRisk.textContent = state.kpi.riskScore;
+    }
+
+    function renderIncidents() {
+      const q = state.filter.trim().toLowerCase();
+      const matches = (i) => {
+        if (!q) return true;
+        const fields = [i.id, i.title, i.source, i.severity, i.technique, i.techniqueName, i.asset, i.user, i.status, i.playbookLabel];
+        return fields.some(f => String(f).toLowerCase().includes(q));
+      };
+      const list = state.incidents.filter(matches);
+
+      // severity counts
+      const counts = { Low:0, Medium:0, High:0, Critical:0 };
+      state.incidents.forEach(i => counts[i.severity]++);
+      elSevCounts.innerHTML = `
+        <span class="sev-pill sev-Low">Low ${counts.Low}</span>
+        <span class="sev-pill sev-Medium">Medium ${counts.Medium}</span>
+        <span class="sev-pill sev-High">High ${counts.High}</span>
+        <span class="sev-pill sev-Critical">Critical ${counts.Critical}</span>
+      `;
+
+      elIncidentsList.innerHTML = list.map(i => `
+        <div class="border border-zinc-800 bg-zinc-950 rounded-xl p-3 hover:bg-zinc-900/60 transition">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="sev-pill sev-${i.severity}">${i.severity}</span>
+              <span class="font-medium">${i.title}</span>
+            </div>
+            <div class="text-xs text-zinc-400">${i.time}</div>
+          </div>
+          <div class="mt-1 grid grid-cols-2 md:grid-cols-4 text-xs gap-2 text-zinc-300">
+            <span><b>INC:</b> ${i.id}</span>
+            <span><b>Host:</b> ${i.asset}</span>
+            <span><b>User:</b> ${i.user}</span>
+            <span><b>Src:</b> ${i.source}</span>
+            <span class="col-span-2"><b>MITRE:</b> ${i.technique} — ${i.techniqueName}</span>
+            <span><b>Status:</b> ${i.status}</span>
+            <span><b>Playbook:</b> ${i.playbookLabel}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderHeat() {
+      elHeat.innerHTML = state.heat.map(h => {
+        const pct = Math.min(h.hits*2, 100);
+        return `
+        <div class="rounded-xl bg-zinc-950 border border-zinc-800 p-2">
+          <div class="flex items-center justify-between text-xs text-zinc-400">
+            <span>${h.id}</span>
+            <span class="rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 px-2">${h.hits}</span>
+          </div>
+          <div class="mt-2 h-2 rounded w-full" style="background:linear-gradient(90deg,#27272a ${pct}%, #18181b 0%);"></div>
+          <div class="mt-1 text-[11px] text-zinc-400 truncate">${h.name}</div>
+        </div>`;
+      }).join('');
+    }
+
+    function renderPlaybooks() {
+      elPlaybooks.innerHTML = '';
+      PLAYBOOKS.forEach(p => {
+        const wrapper = document.createElement('div');
+        wrapper.className = "rounded-2xl bg-zinc-950 border border-zinc-800 p-3";
+        wrapper.innerHTML = `
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-sm text-zinc-300 font-medium">${p.label}</span>
+            <span class="w-2.5 h-2.5 rounded-full shadow" style="background:${p.color}"></span>
+          </div>
+          <div class="text-xs text-zinc-400 mb-2">Last run: ${rr(1,59)} min ago</div>
+          <button class="btn-ghost w-full rounded-md px-3 py-2 text-sm flex items-center justify-center gap-2">
+            <i data-lucide="play" class="w-4 h-4"></i> <span>Run Now</span>
+          </button>
+        `;
+        const btn = wrapper.querySelector('button');
+        btn.addEventListener('click', () => {
+          const inc = state.incidents[0] || genIncident();
+          const run = {
+            id: `RUN-${rr(10000,99999)}`,
+            time: new Date().toLocaleTimeString(),
+            playbook: p.label,
+            incident: inc.id,
+            result: pick(["Containment Applied", "Quarantine Success", "IOC Blocked", "Creds Reset", "Pending Human Approval"])
+          };
+          state.playbookRuns.unshift(run);
+          state.playbookRuns.splice(30);
+          renderRunLog();
+        });
+        elPlaybooks.appendChild(wrapper);
+      });
+      lucide.createIcons();
+    }
+
+    function renderRunLog() {
+      const el = document.getElementById('runLog');
+      if (!state.playbookRuns.length) {
+        el.innerHTML = `<div class="text-sm text-zinc-400">No runs yet…</div>`;
+        return;
+      }
+      el.innerHTML = state.playbookRuns.slice(0,20).map(r => `
+        <div class="border border-zinc-800 bg-zinc-950 rounded-xl p-3">
+          <div class="flex items-center justify-between text-sm">
+            <span class="font-medium">${r.playbook}</span>
+            <span class="text-zinc-400">${r.time}</span>
+          </div>
+          <div class="text-xs text-zinc-400">${r.result}</div>
+          <div class="text-xs text-zinc-500">Linked: ${r.incident}</div>
+        </div>
+      `).join('');
+    }
+
+    // SLA gauge
+    function renderGauge() {
+      const value = Math.max(0, Math.min(100, 100 - state.kpi.mttr));
+      const angle = Math.round((value/100) * 270);
+      elGauge.style.background = `conic-gradient(#22c55e ${angle}deg, #27272a ${angle}deg 270deg, transparent 0)`;
+      elGaugeVal.textContent = `${value}%`;
+    }
+
+    // ---- Charts (Chart.js) ----
+    // Throughput area
+    const thrCtx = document.getElementById('throughputChart').getContext('2d');
+    const throughputChart = new Chart(thrCtx, {
+      type: 'line',
+      data: {
+        labels: state.throughput.map(d => d.hour),
+        datasets: [
+          { label: 'Alerts', data: state.throughput.map(d => d.alerts), fill: true, tension: .35 },
+          { label: 'Closed', data: state.throughput.map(d => d.closed), fill: true, tension: .35 },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: '#e5e7eb' } }, tooltip: { mode:'index', intersect:false } },
+        interaction: { mode:'index', intersect:false },
+        scales: {
+          x: { ticks: { color:'#a1a1aa' }, grid:{ color:'#27272a' } },
+          y: { ticks: { color:'#a1a1aa' }, grid:{ color:'#27272a' } }
+        },
+        elements: {
+          line: { borderWidth: 2 },
+          point: { radius: 0 }
+        }
+      }
+    });
+
+    // Source Mix pie
+    const mixCtx = document.getElementById('mixChart').getContext('2d');
+    const mixChart = new Chart(mixCtx, {
+      type: 'pie',
+      data: {
+        labels: state.sourceMix.map(s => s.name),
+        datasets: [{
+          data: state.sourceMix.map(s => s.value)
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color:'#e5e7eb' }, position:'bottom' } }
+      }
+    });
+
+    function updateCharts() {
+      // throughput
+      throughputChart.data.labels = state.throughput.map(d => d.hour);
+      throughputChart.data.datasets[0].data = state.throughput.map(d => d.alerts);
+      throughputChart.data.datasets[1].data = state.throughput.map(d => d.closed);
+      throughputChart.update('none');
+
+      // mix pie
+      mixChart.data.labels = state.sourceMix.map(s => s.name);
+      mixChart.data.datasets[0].data = state.sourceMix.map(s => s.value);
+      mixChart.update('none');
+    }
+
+    // ---- Live tick ----
+    function tick() {
+      // KPIs
+      state.kpi.mttd = bump(state.kpi.mttd, 0, 25);
+      state.kpi.mttr = bump(state.kpi.mttr, 10, 120);
+      state.kpi.alerts += rr(1,8);
+      state.kpi.automationRate = bump(state.kpi.automationRate, 30, 95);
+      state.kpi.riskScore = bump(state.kpi.riskScore, 10, 100);
+
+      // Throughput roll
+      state.throughput.shift();
+      state.throughput.push({ hour: new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}), alerts: rr(30,140), closed: rr(15,120) });
+
+      // Source mix + Heat
+      state.sourceMix = state.sourceMix.map(s => ({...s, value: bump(s.value, 0, 30)}));
+      state.heat = state.heat.map(h => ({...h, hits: bump(h.hits, 0, 40)}));
+
+      // New incident sometimes
+      if (Math.random() < 0.6) {
+        const inc = genIncident();
+        state.incidents.unshift(inc);
+        state.incidents.splice(25);
+
+        if (Math.random() < 0.75) {
+          state.playbookRuns.unshift({
+            id: `RUN-${rr(10000,99999)}`,
+            time: new Date().toLocaleTimeString(),
+            playbook: inc.playbookLabel,
+            incident: inc.id,
+            result: pick(["Containment Applied", "Quarantine Success", "IOC Blocked", "Creds Reset", "Pending Human Approval"])
+          });
+          state.playbookRuns.splice(30);
+          // Update incident status
+          state.incidents = state.incidents.map(x => x.id === inc.id ? {...x, status: pick(["Automated","Contained","Escalated"])} : x);
+        }
+      }
+
+      // Render
+      renderKPIs();
+      renderIncidents();
+      renderHeat();
+      renderGauge();
+      updateCharts();
+      // refresh playbook icons
+      lucide.createIcons();
+    }
+
+    // ---- Events ----
+    filterInput.addEventListener('input', (e) => {
+      state.filter = e.target.value;
+      renderIncidents();
+    });
+
+    pauseBtn.addEventListener('click', () => {
+      state.paused = !state.paused;
+      const icon = pauseBtn.querySelector('i');
+      const label = pauseBtn.querySelector('span');
+      if (state.paused) {
+        icon.setAttribute('data-lucide', 'play');
+        label.textContent = 'Resume';
+      } else {
+        icon.setAttribute('data-lucide', 'pause');
+        label.textContent = 'Pause';
+      }
+      lucide.createIcons();
+    });
+
+    // ---- Initial render ----
+    renderKPIs();
+    renderIncidents();
+    renderHeat();
+    renderPlaybooks();
+    renderRunLog();
+    renderGauge();
+    updateCharts();
+    lucide.createIcons();
+
+    // ---- Interval ----
+    setInterval(() => { if (!state.paused) tick(); }, 1800);
+  </script>
+</body>
+</html>
